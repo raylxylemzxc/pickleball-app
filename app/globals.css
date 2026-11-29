@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --ink: #34211b;
+  --paper: #f4f7fa;
+  --chocolate: #34211b;
+  --chocolate-soft: #d7c7be;
+  --chocolate-wash: #e9e0db;
+  --chocolate-strong: #4b3128;
+  --chocolate-ink: #34211b;
+  --hellblau: #a6c2dc;
+  --hellblau-soft: #e8f0f6;
+  --hellblau-border: #c4d5e3;
+  --hellblau-deep: #34211b;
+  --booked: #d4d9dc;
+  --booked-soft: #e6ebee;
+  --booked-text: #65717a;
+  --muted: #5e6b74;
+  --line: #d2dfe9;
+  --surface: #ffffff;
+  --surface-soft: #e8f0f6;
+  --accent: var(--hellblau-deep);
+  --success: #42647a;
+  --success-soft: #dfeaf1;
+  --danger: #7d493b;
+  --danger-soft: #f0e3dd;
+  --card-radius: 1.5rem;
+  --card-shadow: 0 8px 35px rgb(52 33 27 / 10%);
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
+  --color-chocolate: var(--chocolate);
+  --color-chocolate-soft: var(--chocolate-soft);
+  --color-chocolate-wash: var(--chocolate-wash);
+  --color-chocolate-strong: var(--chocolate-strong);
+  --color-chocolate-ink: var(--chocolate-ink);
+  --color-hellblau: var(--hellblau);
+  --color-hellblau-soft: var(--hellblau-soft);
+  --color-hellblau-border: var(--hellblau-border);
+  --color-hellblau-deep: var(--hellblau-deep);
+  --color-booked: var(--booked);
+  --color-booked-soft: var(--booked-soft);
+  --color-booked-text: var(--booked-text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-surface: var(--surface);
+  --color-surface-soft: var(--surface-soft);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --radius-card: var(--card-radius);
+  --shadow-card: var(--card-shadow);
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: Arial, Helvetica, sans-serif; }
+a { text-decoration: none; }
+button, input, select { font: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+::selection { background: var(--ink); color: var(--paper); }
