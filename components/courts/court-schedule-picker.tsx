@@ -3,7 +3,7 @@
 import { type Court, type CourtWeekOverride, type Weekday, type WeeklySchedule } from "@/lib/domain";
 import { Badge } from "@/components/ui/badge";
 import { formatPhp } from "@/lib/format";
-import { toDateKey, useCourtSchedulePicker } from "@/hooks/use-court-schedule-picker";
+import { addDays, overlapsBooking, toDateKey, useCourtSchedulePicker } from "@/hooks/use-court-schedule-picker";
 
 type LiveBooking = { court_id: string; starts_at: string; ends_at: string; status: string };
 const weekdayLabels: Record<Weekday, string> = {

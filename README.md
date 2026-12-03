@@ -27,6 +27,12 @@ npm.cmd run dev
 
 Open [http://localhost:3000](http://localhost:3000). Restart the development server after changing `.env.local`.
 
+## End-to-end tests
+
+Install dependencies with `npm.cmd install`, then start Rally in one terminal with `npm.cmd run dev`. In a second terminal, run the browser tests with `npm.cmd run test:e2e`, or open Cypress with `npm.cmd run test:e2e:open`. Cypress uses `http://localhost:3000` by default; set `CYPRESS_BASE_URL` to target another local or test deployment.
+
+The browser suite checks the public homepage, sign-in redirect for guests, and the photo carousel. The photo test is skipped if no published venue is configured, because the homepage only renders the gallery when venue data is available. Booking and owner schedule write tests should use a separate Supabase test project and seeded test accounts so they never modify live reservations or schedules.
+
 ## Notes
 
 - The database supports one verified owner, one venue, multiple courts, per-court weekly schedules, and bookings attached to individual courts.

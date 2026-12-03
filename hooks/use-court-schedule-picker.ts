@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 type LiveBooking = { court_id: string; starts_at: string; ends_at: string; status: string };
 const emptySchedule: WeeklySchedule = { monday: null, tuesday: null, wednesday: null, thursday: null, friday: null, saturday: null, sunday: null };
 
-function addDays(date: Date, amount: number) { const result = new Date(date); result.setDate(result.getDate() + amount); return result; }
+export function addDays(date: Date, amount: number) { const result = new Date(date); result.setDate(result.getDate() + amount); return result; }
 export function toDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 function dateOffsetFromToday(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return 0;
@@ -18,7 +18,7 @@ function dateOffsetFromToday(value?: string) {
   const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   return Math.max(0, Math.min(30, Math.round((target.getTime() - todayStart.getTime()) / 86_400_000)));
 }
-function overlapsBooking(start: number, end: number, bookingStart: number, bookingEnd: number) { return start < bookingEnd && bookingStart < end; }
+export function overlapsBooking(start: number, end: number, bookingStart: number, bookingEnd: number) { return start < bookingEnd && bookingStart < end; }
 function hourRelativeToSelectedDate(timestamp: string, selectedDate: Date) {
   const value = new Date(timestamp);
   const datePart = toDateKey(value);
@@ -52,9 +52,9 @@ export function useCourtSchedulePicker({ court, schedules, liveBookings = [], we
   const weekOverride = weeklyOverrides.find(item => item.court_id === selectedUnitId && item.week_start === weekStartKey && item.weekday === selectedDate.getDay());
   const repeatsThisCourt = scheduleRepeatsWeekly[selectedUnitId] ?? false;
   const schedule = schedules[selectedUnitId] ?? emptySchedule;
-  const hours = weekOverride
+  const hours = useMemo(() => weekOverride
     ? weekOverride.is_closed || !weekOverride.opens_at || !weekOverride.closes_at ? null : { open: weekOverride.opens_at.slice(0, 5), close: weekOverride.closes_at.slice(0, 5) }
-    : repeatsThisCourt ? schedule[weekday] : null;
+    : repeatsThisCourt ? schedule[weekday] : null, [weekOverride, repeatsThisCourt, schedule, weekday]);
   const dateBookings = bookings
     .filter(booking => booking.court_id === selectedUnitId && ["awaiting_payment", "payment_reported", "confirmed"].includes(booking.status))
     .map(booking => ({ start: hourRelativeToSelectedDate(booking.starts_at, selectedDate), durationHours: (new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()) / 3_600_000 }))

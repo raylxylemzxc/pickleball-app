@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { BookingDashboard, type ManagedBooking } from "@/components/bookings/booking-dashboard";
+import { BookingDashboard } from "@/components/bookings/booking-dashboard";
+import type { ManagedBooking } from "@/hooks/use-booking-dashboard";
 import { AccountNav } from "@/components/account-nav";
 import { Container } from "@/components/ui/container";
 import { createClient } from "@/lib/supabase/server";
