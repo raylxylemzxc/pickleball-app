@@ -1,25 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatPhp } from "@/lib/format";
-import { createClient } from "@/lib/supabase/client";
-
-export type ManagedBooking = {
-  id: string;
-  court_name: string;
-  venue_id: string;
-  venue_name: string;
-  venue_address: string;
-  player_name: string;
-  starts_at: string;
-  ends_at: string;
-  total_amount_php: number;
-  status: string;
-  created_at: string;
-};
+import { useBookingDashboard, type ManagedBooking } from "@/hooks/use-booking-dashboard";
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("en-PH", {
@@ -40,35 +24,7 @@ function statusTone(status: string): "success" | "neutral" | "accent" {
 }
 
 export function BookingDashboard({ initialBookings, ownerMode }: { initialBookings: ManagedBooking[]; ownerMode: boolean }) {
-  const router = useRouter();
-  const [bookings, setBookings] = useState(initialBookings);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
-  const activeBookings = bookings.filter(booking => booking.status !== "cancelled" && booking.status !== "rejected");
-  const now = Date.now();
-  const sortedBookings = [...bookings].sort((a, b) => {
-    const aTime = new Date(a.starts_at).getTime();
-    const bTime = new Date(b.starts_at).getTime();
-    const aUpcoming = aTime >= now && a.status !== "cancelled" && a.status !== "rejected";
-    const bUpcoming = bTime >= now && b.status !== "cancelled" && b.status !== "rejected";
-    return Number(bUpcoming) - Number(aUpcoming) || aTime - bTime;
-  });
-
-  async function cancelBooking(id: string) {
-    setPendingId(id);
-    setMessage("");
-    const { error } = await createClient().rpc("cancel_booking", { p_booking_id: id });
-    setPendingId(null);
-    if (error) {
-      setMessage(error.message || "Could not cancel this booking. Please try again.");
-      return;
-    }
-    setBookings(current => current.map(booking => booking.id === id ? { ...booking, status: "cancelled" } : booking));
-    setMessage("Booking cancelled. Its time is available again, and both parties were notified in Rally.");
-    const { count } = await createClient().from("notifications").select("id", { count: "exact", head: true }).is("read_at", null);
-    window.dispatchEvent(new CustomEvent("rally-notifications-count", { detail: count ?? 0 }));
-    router.refresh();
-  }
+  const { activeBookings, sortedBookings, pendingId, message, cancelBooking } = useBookingDashboard(initialBookings);
 
   return <div className="space-y-5">
     <section className="rounded-card border border-line bg-surface p-5 shadow-card sm:p-7">
