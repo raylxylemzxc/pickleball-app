@@ -1,76 +1,93 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { weekdays, type Court, type CourtWeekOverride, type Weekday, type WeeklySchedule } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
+import { addDaysToDateKey, bookableDateRange, hasSlotStarted, hoursFromVenueMidnight, isDateKey, scheduleHourRange, venueDateKey, venueSlotStart, weekdayOfDateKey } from "@/lib/venue-time";
 
 type LiveBooking = { court_id: string; starts_at: string; ends_at: string; status: string };
 const emptySchedule: WeeklySchedule = { monday: null, tuesday: null, wednesday: null, thursday: null, friday: null, saturday: null, sunday: null };
+const startedMessage = { type: "warning" as const, text: "That time has already started. Please choose a later one." };
 
-export function addDays(date: Date, amount: number) { const result = new Date(date); result.setDate(result.getDate() + amount); return result; }
-export function toDateKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
-function dateOffsetFromToday(value?: string) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return 0;
-  const [year, month, day] = value.split("-").map(Number);
-  const today = new Date();
-  const target = new Date(year, month - 1, day);
-  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  return Math.max(0, Math.min(30, Math.round((target.getTime() - todayStart.getTime()) / 86_400_000)));
-}
 export function overlapsBooking(start: number, end: number, bookingStart: number, bookingEnd: number) { return start < bookingEnd && bookingStart < end; }
-function hourRelativeToSelectedDate(timestamp: string, selectedDate: Date) {
-  const value = new Date(timestamp);
-  const datePart = toDateKey(value);
-  const selectedPart = toDateKey(selectedDate);
-  const dayOffset = Math.round((new Date(`${datePart}T00:00:00`).getTime() - new Date(`${selectedPart}T00:00:00`).getTime()) / 86_400_000);
-  const hour = Number(value.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "2-digit", hourCycle: "h23" }));
-  return hour + dayOffset * 24;
-}
 
-export function useCourtSchedulePicker({ court, schedules, liveBookings = [], weeklyOverrides = [], scheduleRepeatsWeekly = {}, initialDateKey, initialCourtId, initialStartHour }: {
-  court: Court; schedules: Record<string, WeeklySchedule>; liveBookings?: LiveBooking[]; weeklyOverrides?: CourtWeekOverride[];
+export function useCourtSchedulePicker({ court, serverNow, schedules, liveBookings = [], weeklyOverrides = [], scheduleRepeatsWeekly = {}, initialDateKey, initialCourtId, initialStartHour }: {
+  court: Court; serverNow: number; schedules: Record<string, WeeklySchedule>; liveBookings?: LiveBooking[]; weeklyOverrides?: CourtWeekOverride[];
   scheduleRepeatsWeekly?: Record<string, boolean>; initialDateKey?: string; initialCourtId?: string; initialStartHour?: number;
 }) {
   const router = useRouter();
-  const [selectedDateOffset, setSelectedDateOffset] = useState(() => dateOffsetFromToday(initialDateKey));
+
+  function scheduleFor(unitId: string, dateKey: string) {
+    const day = weekdayOfDateKey(dateKey);
+    const weekStartKey = addDaysToDateKey(dateKey, -day);
+    const weekday = weekdays[(day + 6) % 7] as Weekday;
+    const weekOverride = weeklyOverrides.find(item => item.court_id === unitId && item.week_start === weekStartKey && item.weekday === day);
+    const repeatsThisCourt = scheduleRepeatsWeekly[unitId] ?? false;
+    const hours = weekOverride
+      ? weekOverride.is_closed || !weekOverride.opens_at || !weekOverride.closes_at ? null : { open: weekOverride.opens_at.slice(0, 5), close: weekOverride.closes_at.slice(0, 5) }
+      : repeatsThisCourt ? (schedules[unitId] ?? emptySchedule)[weekday] : null;
+    return { weekday, weekOverride, repeatsThisCourt, hours };
+  }
+  function dateRangeFor(unitId: string, instant: number) {
+    return bookableDateRange(scheduleFor(unitId, addDaysToDateKey(venueDateKey(instant), -1)).hours, instant);
+  }
+
+  // Starts from the server's clock so the first client render matches the server's.
+  const [now, setNow] = useState(serverNow);
   const [selectedUnitId, setSelectedUnitId] = useState(() => court.courtUnits.find(unit => unit.id === initialCourtId)?.id ?? court.courtUnits[0]?.id ?? "");
-  const [startHour, setStartHour] = useState<number | null>(() => initialStartHour ?? null);
-  const [endHour, setEndHour] = useState<number | null>(() => initialStartHour === undefined ? null : initialStartHour + 1);
+  const [initialSelection] = useState(() => {
+    const { min, today, max } = dateRangeFor(selectedUnitId, serverNow);
+    const start = initialStartHour ?? null;
+    if (!initialDateKey) return { dateKey: today, start };
+    if (isDateKey(initialDateKey) && initialDateKey >= min && initialDateKey <= max) return { dateKey: initialDateKey, start };
+    // A requested start hour only means something on the date it was requested for.
+    return { dateKey: isDateKey(initialDateKey) && initialDateKey > max ? max : today, start: null };
+  });
+  const [pickedDateKey, setPickedDateKey] = useState(initialSelection.dateKey);
+  const [startHour, setStartHour] = useState<number | null>(initialSelection.start);
+  const [endHour, setEndHour] = useState<number | null>(initialSelection.start === null ? null : initialSelection.start + 1);
   const [bookings, setBookings] = useState(liveBookings);
   const [bookingPending, setBookingPending] = useState(false);
   const [bookingMessage, setBookingMessage] = useState<{ type: "success" | "error" | "warning"; text: string } | null>(null);
   useEffect(() => setBookings(liveBookings), [liveBookings]);
+  useEffect(() => {
+    const refresh = () => setNow(Date.now());
+    const refreshWhenVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    refresh();
+    // Background tabs throttle timers, so also refresh as soon as the tab returns.
+    const timer = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, []);
 
-  const today = new Date();
-  const selectedDate = addDays(today, selectedDateOffset);
-  const weekday = weekdays[(selectedDate.getDay() + 6) % 7] as Weekday;
-  const dateKey = toDateKey(selectedDate);
-  const weekStart = new Date(selectedDate);
-  weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-  const weekStartKey = toDateKey(weekStart);
-  const weekOverride = weeklyOverrides.find(item => item.court_id === selectedUnitId && item.week_start === weekStartKey && item.weekday === selectedDate.getDay());
-  const repeatsThisCourt = scheduleRepeatsWeekly[selectedUnitId] ?? false;
-  const schedule = schedules[selectedUnitId] ?? emptySchedule;
-  const hours = useMemo(() => weekOverride
-    ? weekOverride.is_closed || !weekOverride.opens_at || !weekOverride.closes_at ? null : { open: weekOverride.opens_at.slice(0, 5), close: weekOverride.closes_at.slice(0, 5) }
-    : repeatsThisCourt ? schedule[weekday] : null, [weekOverride, repeatsThisCourt, schedule, weekday]);
+  const { min: minDateKey, today: todayKey, max: maxDateKey } = dateRangeFor(selectedUnitId, now);
+  const dateKey = pickedDateKey >= minDateKey && pickedDateKey <= maxDateKey ? pickedDateKey : todayKey;
+  // The picked date can expire while the page is open. Never carry its hours over to another day.
+  if (dateKey !== pickedDateKey) {
+    setPickedDateKey(dateKey);
+    if (startHour !== null) { setStartHour(null); setEndHour(null); setBookingMessage(startedMessage); }
+  }
+  const { weekday, weekOverride, repeatsThisCourt, hours } = scheduleFor(selectedUnitId, dateKey);
   const dateBookings = bookings
     .filter(booking => booking.court_id === selectedUnitId && ["awaiting_payment", "payment_reported", "confirmed"].includes(booking.status))
-    .map(booking => ({ start: hourRelativeToSelectedDate(booking.starts_at, selectedDate), durationHours: (new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()) / 3_600_000 }))
+    .map(booking => ({ start: hoursFromVenueMidnight(booking.starts_at, dateKey), durationHours: (new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()) / 3_600_000 }))
     .filter(booking => booking.start < 48 && booking.start + booking.durationHours > 0);
-  const hourSegments = useMemo(() => {
-    if (!hours) return [];
-    const open = Number(hours.open.slice(0, 2));
-    const close = Number(hours.close.slice(0, 2));
-    const end = close <= open ? close + 24 : close;
-    return Array.from({ length: Math.max(0, end - open) }, (_, index) => ({ start: open + index, end: open + index + 1 }));
-  }, [hours]);
+  const hourRange = hours ? scheduleHourRange(hours) : null;
+  const hourSegments = hourRange ? Array.from({ length: Math.max(0, hourRange.end - hourRange.open) }, (_, index) => ({ start: hourRange.open + index, end: hourRange.open + index + 1 })) : [];
+  const isPastHour = (hour: number) => hasSlotStarted(dateKey, hour, now);
   const resetSelection = useCallback(() => { setStartHour(null); setEndHour(null); }, []);
-  const startOptions = hourSegments.filter(segment => !dateBookings.some(booking => overlapsBooking(segment.start, segment.end, booking.start, booking.start + booking.durationHours)));
+  const startOptions = hourSegments.filter(segment => !isPastHour(segment.start) && !dateBookings.some(booking => overlapsBooking(segment.start, segment.end, booking.start, booking.start + booking.durationHours)));
   useEffect(() => {
-    if (startHour !== null && !startOptions.some(segment => segment.start === startHour)) resetSelection();
-  }, [resetSelection, startHour, startOptions]);
+    if (startHour === null || startOptions.some(segment => segment.start === startHour)) return;
+    if (hasSlotStarted(dateKey, startHour, now)) setBookingMessage(current => current?.type === "success" ? current : startedMessage);
+    resetSelection();
+  }, [dateKey, now, resetSelection, startHour, startOptions]);
   const endOptions = startHour === null ? [] : hourSegments.map(segment => segment.end)
     .filter((end, index, all) => all.indexOf(end) === index && end > startHour)
     .filter(end => !dateBookings.some(booking => overlapsBooking(startHour, end, booking.start, booking.start + booking.durationHours)));
@@ -83,19 +100,21 @@ export function useCourtSchedulePicker({ court, schedules, liveBookings = [], we
     setEndHour(nextStart + 1);
   }
   function chooseDate(value: string) {
-    const [year, month, day] = value.split("-").map(Number);
-    const offset = Math.round((new Date(year, month - 1, day).getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
-    if (offset >= 0 && offset <= 30) { setSelectedDateOffset(offset); resetSelection(); }
-  }
-  function hourToManilaIso(hour: number) {
-    return new Date(Date.UTC(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate() + Math.floor(hour / 24), (hour % 24) - 8)).toISOString();
+    if (isDateKey(value) && value >= minDateKey && value <= maxDateKey) { setPickedDateKey(value); resetSelection(); }
   }
   async function createBooking() {
     if (startHour === null || endHour === null || !selectedUnitId || bookingPending) return;
+    // The clock may have passed the start since the last refresh.
+    if (hasSlotStarted(dateKey, startHour, Date.now())) {
+      setNow(Date.now());
+      resetSelection();
+      setBookingMessage(startedMessage);
+      return;
+    }
     setBookingPending(true);
     setBookingMessage(null);
-    const startsAt = hourToManilaIso(startHour);
-    const endsAt = hourToManilaIso(endHour);
+    const startsAt = new Date(venueSlotStart(dateKey, startHour)).toISOString();
+    const endsAt = new Date(venueSlotStart(dateKey, endHour)).toISOString();
     const supabase = createClient();
     const { error } = await supabase.rpc("create_booking", { p_court_id: selectedUnitId, p_service_date: dateKey, p_starts_at: startsAt, p_ends_at: endsAt });
     setBookingPending(false);
@@ -117,7 +136,7 @@ export function useCourtSchedulePicker({ court, schedules, liveBookings = [], we
   const duration = startHour !== null && endHour !== null ? endHour - startHour : 0;
   const selectedRate = selectedUnit?.hourlyRatePhp ?? court.hourlyRatePhp;
   return {
-    today, selectedDate, dateKey, selectedWeekday: weekday, selectedUnitId, setSelectedUnitId, selectedDateOffset, setSelectedDateOffset,
+    dateKey, minDateKey, maxDateKey, isPastHour, selectedWeekday: weekday, selectedUnitId, setSelectedUnitId,
     startHour, endHour, setEndHour, bookingPending, bookingMessage, setBookingMessage, createBooking, chooseStart, chooseDate,
     resetSelection, weekOverride, repeatsThisCourt, hours, dateBookings, hourSegments, startOptions, endOptions, selectedUnit, duration, selectedRate,
   };

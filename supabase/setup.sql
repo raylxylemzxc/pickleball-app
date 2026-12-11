@@ -1233,3 +1233,12 @@ grant execute on function public.get_published_venue_owner_contact(uuid) to auth
 
 comment on function public.get_published_venue_owner_contact(uuid) is
   'Returns only the owner name and phone for an authenticated viewer of a published venue.';
+
+-- ===== 202612110001_block_direct_booking_inserts.sql =====
+-- Reservations are created only through create_booking, which rejects past start
+-- times and checks the court schedule and price. Direct inserts skipped all of that.
+-- Existing rows are not touched.
+revoke insert on public.bookings from authenticated;
+drop policy if exists "verified players create booking requests" on public.bookings;
+
+notify pgrst, 'reload schema';
