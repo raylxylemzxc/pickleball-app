@@ -13,7 +13,7 @@ npm run dev      # http://localhost:3000; restart after changing .env.local
 npm run build
 npm run lint
 npx tsc --noEmit # type check (no npm script for it)
-npm run test:unit # Vitest: lib, hooks and supabase tests; needs no Supabase project
+npm run test:unit # Vitest: components, hooks, lib and supabase tests; needs no Supabase project
 
 # Cypress needs the dev server already running
 npm run test:e2e
