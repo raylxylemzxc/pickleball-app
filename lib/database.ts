@@ -1,5 +1,6 @@
 import type { Court, CourtOwner, CourtWeekOverride, Weekday, WeeklySchedule } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/server";
+import { addDaysToDateKey, venueDateKey } from "@/lib/venue-time";
 
 type VenueRow = {
   id: string; owner_id: string; business_name: string; description: string;
@@ -12,7 +13,7 @@ type HoursRow = { court_id: string; weekday: number; opens_at: string | null; cl
 type BookingRow = { court_id: string; starts_at: string; ends_at: string; status: string };
 
 const weekdayByNumber: Weekday[] = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-function dateKey(date: Date) { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(date); }
+function dateKey(date: Date) { return venueDateKey(date.getTime()); }
 function currentWeekStartKey(now: Date) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Manila", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now);
   const part = (name: Intl.DateTimeFormatPartTypes) => Number(parts.find(item => item.type === name)?.value ?? 0);
@@ -176,7 +177,7 @@ export async function getCourtDetails(venueId: string) {
     const [hoursResult, bookingsResult, weeklyOverridesResult] = await Promise.all([
       supabase.from("court_weekly_hours").select("court_id,weekday,opens_at,closes_at,is_closed").in("court_id", courtIds),
       supabase.from("bookings").select("court_id,starts_at,ends_at,status").in("court_id", courtIds),
-      supabase.from("court_weekly_overrides").select("court_id,week_start,weekday,opens_at,closes_at,is_closed").in("court_id", courtIds).gte("week_start", weekStartKey(dateStart)).lte("week_start", dateEnd),
+      supabase.from("court_weekly_overrides").select("court_id,week_start,weekday,opens_at,closes_at,is_closed").in("court_id", courtIds).gte("week_start", weekStartKey(addDaysToDateKey(dateStart, -1))).lte("week_start", dateEnd),
     ]);
     if (hoursResult.error || bookingsResult.error || weeklyOverridesResult.error) throw hoursResult.error ?? bookingsResult.error ?? weeklyOverridesResult.error;
     const mapped = mapVenue(venue as VenueRow);
