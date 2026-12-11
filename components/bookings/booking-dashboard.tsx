@@ -36,7 +36,7 @@ export function BookingDashboard({ initialBookings, ownerMode }: { initialBookin
 
     {message && <p role="status" className="rounded-xl border border-line bg-surface p-4 text-sm text-ink">{message}</p>}
 
-    {!sortedBookings.length ? <div className="rounded-card border border-line bg-surface p-8 text-center shadow-card"><h3 className="text-lg font-extrabold">{ownerMode ? "No reservations yet" : "No bookings yet"}</h3><p className="mt-2 text-sm text-muted">{ownerMode ? "Player reservations for your venue will appear here." : "When you reserve a court, it will appear here."}</p>{!ownerMode && <Button href="/" variant="accent" className="mt-5">View venue schedule</Button>}</div> : <div className="space-y-3">{sortedBookings.map(booking => {
+    {!sortedBookings.length ? <div className="rounded-card border border-line bg-surface p-8 text-center shadow-card"><h3 className="text-lg font-extrabold">{ownerMode ? "No reservations yet" : "Ready for your first game?"}</h3><p className="mt-2 text-sm text-muted">{ownerMode ? "Player reservations for your venue will appear here." : "You have no bookings yet. Pick an open time and your reservation will show up here."}</p>{!ownerMode && <Button href="/#availability" variant="accent" className="mt-5">Book a court</Button>}</div> : <div className="space-y-3">{sortedBookings.map(booking => {
       const canCancel = booking.status !== "cancelled" && booking.status !== "rejected" && new Date(booking.starts_at).getTime() > Date.now();
       return <article key={booking.id} className="rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
