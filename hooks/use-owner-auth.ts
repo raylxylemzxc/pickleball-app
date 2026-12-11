@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { safeInternalRedirect } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase/client";
@@ -13,6 +13,7 @@ export function useOwnerAuth(onAuthenticated?: (user: { id: string; email?: stri
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false);
   const searchParams = useSearchParams();
   const router = useRouter();
 
@@ -22,6 +23,19 @@ export function useOwnerAuth(onAuthenticated?: (user: { id: string; email?: stri
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // The submit button stays focusable while busy, so duplicates are blocked here.
+    // A ref, not `busy`: a second submit can arrive before React re-renders.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await submit();
+    } finally {
+      submittingRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function submit() {
     setBusy(true);
     setError("");
     setNotice("");
@@ -29,7 +43,6 @@ export function useOwnerAuth(onAuthenticated?: (user: { id: string; email?: stri
     const result = mode === "signup"
       ? await supabase.auth.signUp({ email, password, options: { data: { full_name: name, role: "player" } } })
       : await supabase.auth.signInWithPassword({ email, password });
-    setBusy(false);
     if (result.error) return setError(result.error.message);
     if (!result.data.user) return setError("Supabase did not return a user. Please try again.");
     if (mode === "signup" && !result.data.session) {
