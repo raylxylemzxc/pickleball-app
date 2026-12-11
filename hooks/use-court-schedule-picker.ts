@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { isPastCancellationCutoff } from "@/lib/cancellation";
 import { weekdays, type Court, type CourtWeekOverride, type Weekday, type WeeklySchedule } from "@/lib/domain";
 import { createClient } from "@/lib/supabase/client";
 import { addDaysToDateKey, bookableDateRange, hasSlotStarted, hoursFromVenueMidnight, isDateKey, scheduleHourRange, venueDateKey, venueSlotStart, weekdayOfDateKey } from "@/lib/venue-time";
@@ -9,6 +10,7 @@ import { addDaysToDateKey, bookableDateRange, hasSlotStarted, hoursFromVenueMidn
 type LiveBooking = { court_id: string; starts_at: string; ends_at: string; status: string };
 const emptySchedule: WeeklySchedule = { monday: null, tuesday: null, wednesday: null, thursday: null, friday: null, saturday: null, sunday: null };
 const startedMessage = { type: "warning" as const, text: "That time has already started. Please choose a later one." };
+const cutoffPassedMessage = { type: "warning" as const, text: "Online cancellation for this time has just closed. Confirm again if you still want to book it." };
 
 export function overlapsBooking(start: number, end: number, bookingStart: number, bookingEnd: number) { return start < bookingEnd && bookingStart < end; }
 
@@ -51,6 +53,10 @@ export function useCourtSchedulePicker({ court, serverNow, schedules, liveBookin
   const [bookingPending, setBookingPending] = useState(false);
   const [bookingMessage, setBookingMessage] = useState<{ type: "success" | "error" | "warning"; text: string } | null>(null);
   useEffect(() => setBookings(liveBookings), [liveBookings]);
+  // How far the device clock trails the server's. A slow clock must not promise a
+  // cancellation that cancel_booking will refuse. Set after mount to keep hydration stable.
+  const [clockLag, setClockLag] = useState(0);
+  useEffect(() => setClockLag(Math.max(0, serverNow - Date.now())), [serverNow]);
   useEffect(() => {
     const refresh = () => setNow(Date.now());
     const refreshWhenVisible = () => { if (document.visibilityState === "visible") refresh(); };
@@ -92,6 +98,9 @@ export function useCourtSchedulePicker({ court, serverNow, schedules, liveBookin
     .filter((end, index, all) => all.indexOf(end) === index && end > startHour)
     .filter(end => !dateBookings.some(booking => overlapsBooking(startHour, end, booking.start, booking.start + booking.durationHours)));
 
+  const isCancellationClosed = (hour: number, time: number) => isPastCancellationCutoff(venueSlotStart(dateKey, hour), time + clockLag);
+  const cancellationLocked = startHour !== null && isCancellationClosed(startHour, now);
+
   function chooseStart(value: string) {
     setBookingMessage(null);
     if (!value) return resetSelection();
@@ -109,6 +118,12 @@ export function useCourtSchedulePicker({ court, serverNow, schedules, liveBookin
       setNow(Date.now());
       resetSelection();
       setBookingMessage(startedMessage);
+      return;
+    }
+    // Never book on the promise of a cancellation that has just closed.
+    if (!cancellationLocked && isCancellationClosed(startHour, Date.now())) {
+      setNow(Date.now());
+      setBookingMessage(cutoffPassedMessage);
       return;
     }
     setBookingPending(true);
@@ -137,7 +152,9 @@ export function useCourtSchedulePicker({ court, serverNow, schedules, liveBookin
   const selectedRate = selectedUnit?.hourlyRatePhp ?? court.hourlyRatePhp;
   return {
     dateKey, minDateKey, maxDateKey, isPastHour, selectedWeekday: weekday, selectedUnitId, setSelectedUnitId,
-    startHour, endHour, setEndHour, bookingPending, bookingMessage, setBookingMessage, createBooking, chooseStart, chooseDate,
-    resetSelection, weekOverride, repeatsThisCourt, hours, dateBookings, hourSegments, startOptions, endOptions, selectedUnit, duration, selectedRate,
+    startHour, endHour, setEndHour, bookingPending, setBookingMessage,
+    // "Confirm again" makes no sense once the selection is gone.
+    bookingMessage: bookingMessage === cutoffPassedMessage && startHour === null ? null : bookingMessage, createBooking, chooseStart, chooseDate,
+    resetSelection, weekOverride, repeatsThisCourt, hours, dateBookings, hourSegments, startOptions, endOptions, selectedUnit, duration, selectedRate, cancellationLocked,
   };
 }

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render as renderElement, renderHook, screen } from "@testing-library/react";
+import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CourtSchedulePicker } from "@/components/courts/court-schedule-picker";
 import { useCourtSchedulePicker } from "@/hooks/use-court-schedule-picker";
 import type { Court, CourtWeekOverride, WeeklySchedule } from "@/lib/domain";
 
@@ -182,6 +184,70 @@ describe("previous-week overrides early on Sunday", () => {
   it("does not offer Saturday when that override closed it", () => {
     const result = open(saturday({ is_closed: true }));
     expect(result.current).toMatchObject({ dateKey: "2026-12-13", minDateKey: "2026-12-13" });
+  });
+});
+
+describe("cancellation warning", () => {
+  it.each([
+    ["2026-12-11T09:59:59+08:00", false],
+    ["2026-12-11T10:00:00+08:00", true],
+  ])("for a 6 PM start at %s is %s", (time, locked) => {
+    const result = render(time);
+    expect(result.current.cancellationLocked).toBe(false);
+    chooseStart(result, 18);
+    expect(result.current.cancellationLocked).toBe(locked);
+  });
+
+  it("appears when the cutoff passes while the page is open", () => {
+    const result = render("2026-12-11T09:59:40+08:00");
+    chooseStart(result, 18);
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(result.current.cancellationLocked).toBe(true);
+  });
+
+  it("asks again when the cutoff passes between the last refresh and Confirm", async () => {
+    const result = render("2026-12-11T09:59:40+08:00");
+    chooseStart(result, 18);
+    vi.setSystemTime(at("2026-12-11T10:00:00+08:00"));
+    await confirm(result);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ cancellationLocked: true, startHour: 18 });
+    expect(result.current.bookingMessage?.text).toMatch("has just closed");
+    await confirm(result);
+    expect(mocks.rpc).toHaveBeenCalledOnce();
+  });
+
+  it("trusts the server's clock when the device clock is slow", () => {
+    const result = render("2026-12-11T09:55:00+08:00", { serverNow: at("2026-12-11T10:05:00+08:00") });
+    chooseStart(result, 18);
+    expect(result.current.cancellationLocked).toBe(true);
+  });
+
+  it("warns at least as early as a fast device clock", () => {
+    const result = render("2026-12-11T10:05:00+08:00", { serverNow: at("2026-12-11T09:55:00+08:00") });
+    chooseStart(result, 18);
+    expect(result.current.cancellationLocked).toBe(true);
+  });
+
+  it("drops the confirm-again message with the selection", async () => {
+    const result = render("2026-12-11T09:59:40+08:00");
+    chooseStart(result, 18);
+    vi.setSystemTime(at("2026-12-11T10:00:00+08:00"));
+    await confirm(result);
+    act(() => result.current.chooseDate("2026-12-12"));
+    expect(result.current.bookingMessage).toBeNull();
+  });
+
+  it.each([
+    ["2026-12-11T09:00:00+08:00", "You can cancel up to 8 hours before the start time."],
+    ["2026-12-11T12:00:00+08:00", "This game starts within 8 hours, so you won't be able to cancel it online."],
+  ])("tells the customer before they confirm at %s", (time, text) => {
+    vi.setSystemTime(at(time));
+    renderElement(createElement(CourtSchedulePicker, {
+      court, serverNow: at(time), schedules: { c1: overnight }, scheduleRepeatsWeekly: { c1: true }, initialStartHour: 18,
+    }));
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Confirm booking" })).toBeTruthy();
   });
 });
 
